@@ -1,0 +1,134 @@
+"""Import tests: the image imports an invented extract (tests/data/sample.osm) into a throw-away
+database and the tables are checked.
+
+    IMPORT_TEST_DB      libpq URL of a PostGIS server's `postgres` database; the tests create
+                        `spot_import_test_<random>` there and drop it at the end (unset: skipped)
+    IMPORT_TEST_IMAGE   the image to test (default spot-osm2pgsql:test, built from this folder:
+                        docker build --network host -t spot-osm2pgsql:test .)
+
+The image runs with the host network, so the server must be reachable from the host.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import uuid
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+import pytest
+
+psycopg2 = pytest.importorskip("psycopg2")
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "tests" / "data"
+TEST_DB = os.environ.get("IMPORT_TEST_DB")
+IMAGE = os.environ.get("IMPORT_TEST_IMAGE", "spot-osm2pgsql:test")
+
+pytestmark = pytest.mark.skipif(not TEST_DB, reason="IMPORT_TEST_DB is not set")
+
+
+def _server() -> dict:
+    url = urlparse(TEST_DB)
+    return {"host": url.hostname or "127.0.0.1", "port": str(url.port or 5432),
+            "user": unquote(url.username or "postgres"), "password": unquote(url.password or "")}
+
+
+def _connect(dbname: str):
+    s = _server()
+    conn = psycopg2.connect(host=s["host"], port=s["port"], user=s["user"], password=s["password"], dbname=dbname)
+    conn.autocommit = True
+    return conn
+
+
+def docker_run(dbname: str, args: list[str] | None = None, env: dict | None = None,
+               entrypoint: str | None = None) -> subprocess.CompletedProcess:
+    """Run the image against `dbname`: with `args`, osm2pgsql's own arguments; without, the
+    image's default command."""
+    s = _server()
+    pg_env = {"PGHOST": s["host"], "PGPORT": s["port"], "PGUSER": s["user"], "PGPASSWORD": s["password"],
+              "PGDATABASE": dbname, **(env or {})}
+    cmd = ["docker", "run", "--rm", "--network", "host",
+           "-v", f"{ROOT / 'data'}:/data:ro", "-v", f"{SAMPLE}:/osm:ro"]
+    for key, value in pg_env.items():
+        cmd += ["-e", f"{key}={value}"]
+    if entrypoint:
+        cmd += ["--entrypoint", entrypoint]
+    cmd.append(IMAGE)
+    cmd += args or []
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+
+
+def osm2pgsql_args(dbname: str) -> list[str]:
+    s = _server()
+    return ["-H", s["host"], "-P", s["port"], "-U", s["user"], "-d", dbname, "--number-processes", "1",
+            "-O", "flex", "-S", "/data/filter.lua", "/osm/sample.osm"]
+
+
+@pytest.fixture(scope="module")
+def image():
+    found = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, text=True)
+    if found.returncode != 0:
+        pytest.fail(f"image {IMAGE} not found; build it: docker build --network host -t {IMAGE} {ROOT}")
+    return IMAGE
+
+
+@pytest.fixture(scope="module")
+def database(image):
+    name = f"spot_import_test_{uuid.uuid4().hex[:8]}"
+    admin = _connect("postgres")
+    with admin.cursor() as cur:
+        cur.execute(f'CREATE DATABASE "{name}"')
+    db = _connect(name)
+    with db.cursor() as cur:
+        cur.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+    db.close()
+    yield name
+    with admin.cursor() as cur:
+        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+    admin.close()
+
+
+@pytest.fixture(scope="module")
+def imported(database):
+    """The sample imported with filter.lua (osm2pgsql's arguments given explicitly)."""
+    result = docker_run(database, osm2pgsql_args(database), entrypoint="osm2pgsql")
+    assert result.returncode == 0, result.stderr[-3000:]
+    conn = _connect(database)
+    yield conn
+    conn.close()
+
+
+def rows(conn, sql: str, params=()) -> list[tuple]:
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        return cur.fetchall()
+
+
+def geometry_types(conn, table: str, id_column: str) -> dict[int, str]:
+    return dict(rows(conn, f"SELECT {id_column}, GeometryType(geom) FROM {table}"))
+
+
+# QA6: the import runs on osm2pgsql 2.x, and the image pins its version.
+
+def test_qa6_image_has_osm2pgsql_2(image):
+    out = subprocess.run(["docker", "run", "--rm", "--entrypoint", "osm2pgsql", image, "--version"],
+                         capture_output=True, text=True, timeout=60)
+    text = out.stdout + out.stderr
+    assert "osm2pgsql version 2." in text, text
+
+
+def test_qa6_import_runs_and_keeps_allowed_tags(imported):
+    nodes = dict(rows(imported, "SELECT node_id, tags FROM nodes"))
+    assert set(nodes) == {1}, "only the tagged node with an allowed key"
+    assert nodes[1] == {"amenity": "cafe", "name": "Testcafe"}, "website is not an allowed key"
+    ways = dict(rows(imported, "SELECT way_id, tags FROM ways"))
+    assert ways[103] == {"building": "yes", "name": "Testhaus"}
+    assert 111 not in ways
+
+
+def test_qa6_dockerfile_pins_base_and_version():
+    text = (ROOT / "Dockerfile").read_text()
+    assert "latest" not in text
+    assert "@sha256:" in text, "the base image is pinned by digest"
+    assert "osm2pgsql=${OSM2PGSQL_VERSION}" in text, "the package version is pinned"

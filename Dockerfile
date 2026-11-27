@@ -1,11 +1,12 @@
-FROM ubuntu:latest
+# osm2pgsql 2.x from Debian 13 (trixie). Base image and package version are pinned; change both
+# together (the package version must exist in that Debian release: apt-cache policy osm2pgsql).
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
+ARG OSM2PGSQL_VERSION=2.1.1+ds-1
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && \
-    apt-get install -y osm2pgsql wget gcc make cmake libboost-dev libboost-system-dev \
-    libboost-filesystem-dev libexpat1-dev zlib1g-dev \
-    libbz2-dev libpq-dev libgeos-dev libgeos++-dev libproj-dev lua5.3 liblua5.3-dev && \
+    apt-get install -y --no-install-recommends osm2pgsql=${OSM2PGSQL_VERSION} && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 

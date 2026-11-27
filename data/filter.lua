@@ -1,3 +1,5 @@
+-- SPOT import (osm2pgsql flex output). Needs osm2pgsql >= 1.7 (geometry objects); runs on 2.x.
+
 -- define empty tables
 local tables = {}
 
@@ -40,17 +42,20 @@ tables.boundaries = osm2pgsql.define_area_table('boundaries', {{
     projection = 4326
 }})
 
--- define function to load allowed tags from a file
+-- define function to load allowed tags from a file (one key per line; blanks and # comments skipped)
 local function load_allowed_tags(filename)
     local allowed_tags = {}
     for line in io.lines(filename) do
-        allowed_tags[line] = true
+        local key = line:match('^%s*(.-)%s*$')
+        if key ~= '' and key:sub(1, 1) ~= '#' then
+            allowed_tags[key] = true
+        end
     end
     return allowed_tags
 end
 
--- define allowed tags
-local allowed_tags = load_allowed_tags("/data/allowed_tags.txt")
+-- define allowed tags (SPOT_ALLOWED_TAGS overrides the path)
+local allowed_tags = load_allowed_tags(os.getenv('SPOT_ALLOWED_TAGS') or '/data/allowed_tags.txt')
 
 -- define function to filter tags
 local function filter_tags(tags)
@@ -65,29 +70,29 @@ local function filter_tags(tags)
     return filtered, has_allowed_tag
 end
 
--- process function for nodes
-function osm2pgsql.process_node(object)
-    local filtered_tags, has_allowed_tag = filter_tags(object.tags)
-    if has_allowed_tag then
-        tables.nodes:add_row{
-            tags = filtered_tags,
-            geom = {
-                create = 'point'
-            }
+-- insert a row unless its geometry could not be built (add_row was removed in osm2pgsql 2.0)
+local function insert(tbl, tags, geom)
+    if not geom:is_null() then
+        tbl:insert{
+            tags = tags,
+            geom = geom
         }
     end
 end
 
--- process function for ways
-function osm2pgsql.process_way(object)
+-- process function for nodes
+function osm2pgsql.process_node(object)
     local filtered_tags, has_allowed_tag = filter_tags(object.tags)
     if has_allowed_tag then
-        tables.ways:add_row{
-            tags = filtered_tags,
-            geom = {
-                create = 'area'
-            }
-        }
+        insert(tables.nodes, filtered_tags, object:as_point())
+    end
+end
+
+-- process function for ways: an area; an open way has no area geometry and is skipped
+function osm2pgsql.process_way(object)
+    local filtered_tags, has_allowed_tag = filter_tags(object.tags)
+    if has_allowed_tag and object.is_closed then
+        insert(tables.ways, filtered_tags, object:as_polygon())
     end
 end
 
@@ -95,23 +100,13 @@ end
 function osm2pgsql.process_relation(object)
     local filtered_tags, has_allowed_tag = filter_tags(object.tags)
     if has_allowed_tag then
-        tables.relations:add_row{
-            tags = filtered_tags,
-            geom = {
-                create = 'area'
-            }
-        }
+        insert(tables.relations, filtered_tags, object:as_multipolygon())
     end
 end
 
 -- process function for boundaries
 function osm2pgsql.process_relation(object)
     if object.tags.boundary == 'administrative' then
-        tables.boundaries:add_row{
-            tags = object.tags,
-            geom = {
-                create = 'area'
-            }
-        }
+        insert(tables.boundaries, object.tags, object:as_multipolygon())
     end
 end
