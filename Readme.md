@@ -50,7 +50,7 @@ at the end, so the database has no view while the import runs. To import without
 into another database (or schema), check it, and switch the query API over.
 
 The image pins Debian 13 by digest and osm2pgsql by package version (build argument
-`OSM2PGSQL_VERSION`, default `2.1.1+ds-1`). `filter.lua` needs osm2pgsql 1.7 or later.
+`OSM2PGSQL_VERSION`, default `2.1.1+ds-*`, so a Debian point update still installs). `filter.lua` needs osm2pgsql 1.7 or later.
 
 ## Tests
 `tests/test_import.py` imports an invented extract (`tests/data/sample.osm`) into a throw-away

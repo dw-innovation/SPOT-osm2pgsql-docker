@@ -1,8 +1,9 @@
-# osm2pgsql 2.x from Debian 13 (trixie). Base image and package version are pinned; change both
-# together (the package version must exist in that Debian release: apt-cache policy osm2pgsql).
+# osm2pgsql 2.x from Debian 13 (trixie). The base image is pinned by digest. The package is pinned to
+# the upstream version with a wildcard on the Debian revision, so a point update of Debian (a new
+# "+ds-2") still installs; a new upstream version needs the change below (apt-cache policy osm2pgsql).
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
-ARG OSM2PGSQL_VERSION=2.1.1+ds-1
+ARG OSM2PGSQL_VERSION=2.1.1+ds-*
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && \

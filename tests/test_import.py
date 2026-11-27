@@ -252,3 +252,10 @@ def test_qa23_image_has_no_password_and_ships_its_script(image):
                              capture_output=True, text=True, timeout=60)
     for name in ("filter.lua", "allowed_tags.txt", "planet.sql"):
         assert name in listing.stdout
+
+
+def test_qa23_pin_survives_a_debian_point_update_and_context_is_trimmed():
+    text = (ROOT / "Dockerfile").read_text()
+    assert "ARG OSM2PGSQL_VERSION=2.1.1+ds-*" in text, "wildcard on the Debian revision"
+    ignore = (ROOT / ".dockerignore").read_text().split()
+    assert ".git" in ignore and "tests" in ignore and "*.pbf" in ignore
