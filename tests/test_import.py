@@ -158,3 +158,11 @@ def test_inf3_routes_and_waterways_are_lines(imported):
 def test_inf3_relations_without_geometry_or_tags_are_skipped(imported):
     ids = {r for (r,) in rows(imported, "SELECT relation_id FROM relations")}
     assert ids == {201, 202, 203, 206}, "site (204) and the untagged multipolygon (205) are skipped"
+
+
+# INF4: open ways are lines (roads, rivers, railways), not dropped.
+
+def test_inf4_open_ways_are_lines(imported):
+    found = {w: (t, g) for w, t, g in rows(imported, "SELECT way_id, tags, GeometryType(geom) FROM ways")}
+    assert found.get(101) == ({"highway": "residential", "name": "Teststrasse"}, "LINESTRING")
+    assert found.get(106) == ({"waterway": "river", "name": "Testfluss"}, "LINESTRING")

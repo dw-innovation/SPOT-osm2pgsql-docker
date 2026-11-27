@@ -88,11 +88,16 @@ function osm2pgsql.process_node(object)
     end
 end
 
--- process function for ways: an area; an open way has no area geometry and is skipped
+-- process function for ways: a closed way is an area, an open way a line
 function osm2pgsql.process_way(object)
     local filtered_tags, has_allowed_tag = filter_tags(object.tags)
-    if has_allowed_tag and object.is_closed then
+    if not has_allowed_tag then
+        return
+    end
+    if object.is_closed then
         insert(tables.ways, filtered_tags, object:as_polygon())
+    else
+        insert(tables.ways, filtered_tags, object:as_linestring())
     end
 end
 
