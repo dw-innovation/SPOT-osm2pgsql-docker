@@ -209,3 +209,46 @@ def test_qa24_tags_have_gin_and_geometries_gist_indexes(imported):
         defs = [d for t, d in indexes if t == table]
         assert any("USING gin (tags)" in d for d in defs), (table, defs)
         assert any("USING gist (geom)" in d for d in defs), (table, defs)
+
+
+# QA23: the image's default command expands its settings: it imports $PBF_PATH into
+# $PGDATABASE and runs sql/planet.sql; osm2pgsql's own arguments still work.
+
+@pytest.fixture()
+def empty_database(image):
+    name = f"spot_import_test_{uuid.uuid4().hex[:8]}"
+    admin = _connect("postgres")
+    with admin.cursor() as cur:
+        cur.execute(f'CREATE DATABASE "{name}"')
+    db = _connect(name)
+    with db.cursor() as cur:
+        cur.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+    yield name, db
+    db.close()
+    with admin.cursor() as cur:
+        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+    admin.close()
+
+
+def test_qa23_default_command_imports_and_creates_the_view(empty_database):
+    name, db = empty_database
+    for _ in range(2):  # a second import replaces the first, with the view in place
+        result = docker_run(name, env={"PBF_PATH": "/osm/sample.osm"})
+        assert result.returncode == 0, (result.stdout + result.stderr)[-3000:]
+        counts = dict(rows(db, "SELECT primitive_type, count(*) FROM planet GROUP BY 1"))
+        assert counts == {"node": 1, "way": 7, "relation": 4}
+
+
+def test_qa23_osm2pgsql_arguments_still_work(image):
+    out = subprocess.run(["docker", "run", "--rm", image, "--version"], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0 and "osm2pgsql version" in out.stdout + out.stderr
+
+
+def test_qa23_image_has_no_password_and_ships_its_script(image):
+    out = subprocess.run(["docker", "image", "inspect", image, "--format", "{{json .Config.Env}}"],
+                         capture_output=True, text=True, timeout=60)
+    assert "PGPASSWORD" not in out.stdout
+    listing = subprocess.run(["docker", "run", "--rm", "--entrypoint", "ls", image, "/data", "/sql"],
+                             capture_output=True, text=True, timeout=60)
+    for name in ("filter.lua", "allowed_tags.txt", "planet.sql"):
+        assert name in listing.stdout

@@ -6,16 +6,25 @@ ARG OSM2PGSQL_VERSION=2.1.1+ds-1
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends osm2pgsql=${OSM2PGSQL_VERSION} && \
+    apt-get install -y --no-install-recommends osm2pgsql=${OSM2PGSQL_VERSION} postgresql-client && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-ENV PBF_PATH=/data/data.osm.pbf
-ENV LUA_SCRIPT_PATH=/data/filter.lua
-ENV PGHOST=host.docker.internal
-ENV PGUSER=postgres
-ENV PGPASSWORD=password
-ENV PGDATABASE=osm_db
+# The import script, its allow list and the SQL to run after the import. Mount a folder over
+# /data to use another script or list, or to give the extract (the default PBF_PATH).
+COPY data/filter.lua data/allowed_tags.txt /data/
+COPY sql/planet.sql /sql/planet.sql
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-ENTRYPOINT ["osm2pgsql"]
-CMD ["-H", "$PGHOST", "-U", "$PGUSER", "-d", "$PGDATABASE", "--number-processes", "1", "-O", "flex", "$PBF_PATH", "-S", "$LUA_SCRIPT_PATH"]
+# Settings of the default command (see docker-entrypoint.sh). There is no default password:
+# pass PGPASSWORD at run time.
+ENV PBF_PATH=/data/data.osm.pbf \
+    LUA_SCRIPT_PATH=/data/filter.lua \
+    PLANET_SQL=/sql/planet.sql \
+    OSM2PGSQL_PROCESSES=1 \
+    PGHOST=host.docker.internal \
+    PGPORT=5432 \
+    PGUSER=postgres \
+    PGDATABASE=osm_db
+
+ENTRYPOINT ["docker-entrypoint.sh"]
