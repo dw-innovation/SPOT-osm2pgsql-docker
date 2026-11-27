@@ -132,3 +132,29 @@ def test_qa6_dockerfile_pins_base_and_version():
     assert "latest" not in text
     assert "@sha256:" in text, "the base image is pinned by digest"
     assert "osm2pgsql=${OSM2PGSQL_VERSION}" in text, "the package version is pinned"
+
+
+# INF3: one process_relation; multipolygons and boundaries kept, routes and waterways as lines.
+
+def test_inf3_multipolygon_relation_is_imported_with_its_hole(imported):
+    found = rows(imported, "SELECT tags, ST_Dimension(geom), ST_NumInteriorRings(ST_GeometryN(geom, 1)) "
+                           "FROM relations WHERE relation_id = 201")
+    assert found == [({"landuse": "forest", "name": "Testwald"}, 2, 1)]
+
+
+def test_inf3_boundary_is_in_relations_and_boundaries(imported):
+    assert rows(imported, "SELECT tags, ST_Dimension(geom) FROM relations WHERE relation_id = 202") == \
+        [({"boundary": "administrative", "name": "Testdorf"}, 2)]
+    boundaries = rows(imported, "SELECT tags FROM boundaries")
+    assert [t for (t,) in boundaries] == [
+        {"type": "boundary", "boundary": "administrative", "admin_level": "8", "name": "Testdorf"}]
+
+
+def test_inf3_routes_and_waterways_are_lines(imported):
+    found = dict(rows(imported, "SELECT relation_id, ST_Dimension(geom) FROM relations"))
+    assert found.get(203) == 1 and found.get(206) == 1
+
+
+def test_inf3_relations_without_geometry_or_tags_are_skipped(imported):
+    ids = {r for (r,) in rows(imported, "SELECT relation_id FROM relations")}
+    assert ids == {201, 202, 203, 206}, "site (204) and the untagged multipolygon (205) are skipped"

@@ -96,17 +96,25 @@ function osm2pgsql.process_way(object)
     end
 end
 
--- process function for relations
+-- process function for relations (one function: a second definition replaces the first)
+--   type=multipolygon|boundary -> (multi)polygon, with its holes
+--   type=route|waterway        -> multiline
+--   other types (site, restriction, ...) have no geometry of their own and are skipped
+-- Administrative boundaries also go to `boundaries`, with all their tags.
 function osm2pgsql.process_relation(object)
+    local relation_type = object.tags.type
     local filtered_tags, has_allowed_tag = filter_tags(object.tags)
-    if has_allowed_tag then
-        insert(tables.relations, filtered_tags, object:as_multipolygon())
-    end
-end
-
--- process function for boundaries
-function osm2pgsql.process_relation(object)
-    if object.tags.boundary == 'administrative' then
-        insert(tables.boundaries, object.tags, object:as_multipolygon())
+    if relation_type == 'multipolygon' or relation_type == 'boundary' then
+        local geom = object:as_multipolygon()
+        if has_allowed_tag then
+            insert(tables.relations, filtered_tags, geom)
+        end
+        if object.tags.boundary == 'administrative' then
+            insert(tables.boundaries, object.tags, geom)
+        end
+    elseif relation_type == 'route' or relation_type == 'waterway' then
+        if has_allowed_tag then
+            insert(tables.relations, filtered_tags, object:as_multilinestring():line_merge())
+        end
     end
 end
