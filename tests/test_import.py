@@ -211,6 +211,36 @@ def test_qa24_tags_have_gin_and_geometries_gist_indexes(imported):
         assert any("USING gist (geom)" in d for d in defs), (table, defs)
 
 
+# CAP-speed1/2: sql/speed.sql adds the token index and the name indexes the query API's speed
+# work reads, per table, and can run again.
+
+def apply_speed_sql(conn):
+    with conn.cursor() as cur:
+        cur.execute((ROOT / "sql" / "speed.sql").read_text())
+
+
+def test_cap_speed_tokens_are_lower_case_and_split_the_lists(imported):
+    apply_speed_sql(imported)
+    tokens = rows(imported, "SELECT spot_tag_tokens('{\"cuisine\": \"Italian; Pizza\", \"a=b\": \"c\"}'::jsonb)")[0][0]
+    sep = chr(1)
+    assert sorted(tokens) == sorted([f"cuisine{sep}italian; pizza", f"cuisine{sep}italian", f"cuisine{sep}pizza", f"a=b{sep}c"])
+    assert rows(imported, "SELECT spot_tag_tokens('{}'::jsonb)")[0][0] == []
+
+
+def test_cap_speed_every_table_gets_its_indexes_and_a_second_run_changes_nothing(imported):
+    apply_planet_sql(imported)
+    apply_speed_sql(imported)
+    first = rows(imported, "SELECT tablename, indexname FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1, 2")
+    apply_speed_sql(imported)
+    assert rows(imported, "SELECT tablename, indexname FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1, 2") == first
+    for table in ("nodes", "ways", "relations"):
+        names = {i for t, i in first if t == table}
+        assert f"{table}_tag_tokens_gin" in names and f"{table}_trgm_name" in names and f"{table}_trgm_name_en" in names
+        assert f"{table}_trgm_addr_street" in names
+    # the view and the boundaries table are not indexed by it
+    assert not any(t == "planet" for t, _ in first)
+
+
 # QA23: the image's default command expands its settings: it imports $PBF_PATH into
 # $PGDATABASE and runs sql/planet.sql; osm2pgsql's own arguments still work.
 
@@ -250,5 +280,5 @@ def test_qa23_image_has_no_password_and_ships_its_script(image):
     assert "PGPASSWORD" not in out.stdout
     listing = subprocess.run(["docker", "run", "--rm", "--entrypoint", "ls", image, "/data", "/sql"],
                              capture_output=True, text=True, timeout=60)
-    for name in ("filter.lua", "allowed_tags.txt", "planet.sql"):
+    for name in ("filter.lua", "allowed_tags.txt", "planet.sql", "speed.sql"):
         assert name in listing.stdout

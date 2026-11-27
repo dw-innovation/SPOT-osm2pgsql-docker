@@ -28,6 +28,10 @@ query API reads (`sql/planet.sql`).
 - `LUA_SCRIPT_PATH`: the flex script. Default: /data/filter.lua
 - `SPOT_ALLOWED_TAGS`: the allow list the script reads. Default: /data/allowed_tags.txt
 - `PLANET_SQL`: the SQL run after the import. Default: /sql/planet.sql
+- `SPEED_SQL`: the SQL run after `PLANET_SQL`: the indexes of the query API's speed work (`spot_tag_tokens` and
+  pg_trgm indexes on the name keys, see the file's comments; it needs the `pg_trgm` extension, which PostGIS images
+  have). Default: /sql/speed.sql; empty: none. It builds the largest indexes of the import: minutes on an extract of
+  a region, longer on a large one.
 - `OSM2PGSQL_PROCESSES`: osm2pgsql's `--number-processes`. Default: 1
 - `PGHOST`: the host of the PostgreSQL server. Default: host.docker.internal
 - `PGPORT`: its port. Default: 5432
@@ -36,8 +40,9 @@ query API reads (`sql/planet.sql`).
 - `PGDATABASE`: The name of the PostgreSQL database. Default: osm_db
 
 ## Custom Execution
-- `docker run ... osm2pgsql planet-sql` runs only `sql/planet.sql` (for example after an import
-  run by hand).
+- `docker run ... osm2pgsql planet-sql` runs only `sql/planet.sql` and `sql/speed.sql` (for example after an
+  import run by hand); `speed-sql` only the second, which is safe to run again at any time (after a new list of
+  name keys, or on a database that was imported without it).
 - Any other arguments go to osm2pgsql itself, as before:
 ```bash
 docker run -v $(pwd)/data:/data -e PGPASSWORD=... osm2pgsql -H host.docker.internal -U postgres -d osmberlin -O flex -S /data/filter.lua /data/berlin-latest.osm.pbf
