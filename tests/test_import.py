@@ -182,3 +182,30 @@ def test_qa8_closed_ways_with_area_tags_are_polygons(imported):
     found = geometry_types(imported, "ways", "way_id")
     assert found.get(103) == "POLYGON", "a building"
     assert found.get(105) == "POLYGON", "a pedestrian square with area=yes"
+
+
+# QA24: the planet view and its indexes are SQL in this repository (sql/planet.sql).
+
+def apply_planet_sql(conn):
+    with conn.cursor() as cur:
+        cur.execute((ROOT / "sql" / "planet.sql").read_text())
+
+
+def test_qa24_planet_view_has_the_query_apis_columns(imported):
+    apply_planet_sql(imported)
+    apply_planet_sql(imported)  # idempotent
+    columns = rows(imported, "SELECT column_name FROM information_schema.columns "
+                             "WHERE table_name = 'planet' ORDER BY ordinal_position")
+    assert [c for (c,) in columns] == ["node_id", "primitive_type", "tags", "geom"]
+    counts = dict(rows(imported, "SELECT primitive_type, count(*) FROM planet GROUP BY 1"))
+    assert counts == {"node": 1, "way": 7, "relation": 4}
+    assert rows(imported, "SELECT primitive_type FROM planet WHERE node_id = 201") == [("relation",)]
+
+
+def test_qa24_tags_have_gin_and_geometries_gist_indexes(imported):
+    apply_planet_sql(imported)
+    indexes = rows(imported, "SELECT tablename, indexdef FROM pg_indexes WHERE schemaname = 'public'")
+    for table in ("nodes", "ways", "relations"):
+        defs = [d for t, d in indexes if t == table]
+        assert any("USING gin (tags)" in d for d in defs), (table, defs)
+        assert any("USING gist (geom)" in d for d in defs), (table, defs)
