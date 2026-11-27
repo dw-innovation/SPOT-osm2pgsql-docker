@@ -88,13 +88,57 @@ function osm2pgsql.process_node(object)
     end
 end
 
--- process function for ways: a closed way is an area, an open way a line
+-- Closed ways that are areas (osm2pgsql/iD/JOSM area rules, abridged; the same rules as the
+-- all-tags import of the end-to-end benchmark). true = any value is an area; a table = only
+-- these values. Decided on all tags of the way, before the allow list.
+local AREA_KEYS = {
+    aeroway = true, amenity = true, boundary = true, building = true,
+    ['building:part'] = true, craft = true, healthcare = true,
+    historic = true, landuse = true, landcover = true, leisure = true,
+    military = true, office = true, place = true, shop = true,
+    tourism = true, club = true, golf = true, playground = true,
+    ['area:highway'] = true, attraction = true, emergency = true,
+    natural = { wood = true, scrub = true, water = true, wetland = true,
+                beach = true, sand = true, grassland = true, heath = true,
+                glacier = true, bare_rock = true, scree = true, bay = true,
+                mud = true, shingle = true, fell = true },
+    man_made = { pier = true, works = true, wastewater_plant = true,
+                 water_works = true, bridge = true, tower = true,
+                 silo = true, storage_tank = true, reservoir_covered = true,
+                 bunker_silo = true, gasometer = true },
+    power = { plant = true, substation = true, generator = true,
+              transformer = true },
+    railway = { station = true, platform = true, turntable = true },
+    public_transport = { platform = true, station = true },
+    highway = { pedestrian = true, rest_area = true, services = true,
+                platform = true },
+    waterway = { riverbank = true, dock = true, boatyard = true, dam = true },
+    aerialway = { station = true },
+}
+
+local function is_area(tags)
+    if tags.area == 'yes' then return true end
+    if tags.area == 'no' then return false end
+    for k, rule in pairs(AREA_KEYS) do
+        local v = tags[k]
+        if v and v ~= 'no' and (rule == true or rule[v]) then
+            -- a closed highway=pedestrian is a square only with area=yes
+            if not (k == 'highway' and v == 'pedestrian') then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- process function for ways: a closed way with area tags is an area, every other way a line
+-- (fences, roundabouts, closed paths)
 function osm2pgsql.process_way(object)
     local filtered_tags, has_allowed_tag = filter_tags(object.tags)
     if not has_allowed_tag then
         return
     end
-    if object.is_closed then
+    if object.is_closed and is_area(object.tags) then
         insert(tables.ways, filtered_tags, object:as_polygon())
     else
         insert(tables.ways, filtered_tags, object:as_linestring())

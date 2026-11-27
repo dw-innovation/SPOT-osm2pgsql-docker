@@ -166,3 +166,19 @@ def test_inf4_open_ways_are_lines(imported):
     found = {w: (t, g) for w, t, g in rows(imported, "SELECT way_id, tags, GeometryType(geom) FROM ways")}
     assert found.get(101) == ({"highway": "residential", "name": "Teststrasse"}, "LINESTRING")
     assert found.get(106) == ({"waterway": "river", "name": "Testfluss"}, "LINESTRING")
+
+
+# QA8: a closed way is an area only when its tags say so (osm2pgsql's area rules, the same
+# as the all-tags import of the benchmark); fences, roundabouts and loops stay lines.
+
+def test_qa8_closed_ways_without_area_tags_are_lines(imported):
+    found = geometry_types(imported, "ways", "way_id")
+    assert found.get(102) == "LINESTRING", "a closed fence"
+    assert found.get(104) == "LINESTRING", "a roundabout"
+    assert found.get(110) == "LINESTRING", "a closed pedestrian street without area=yes"
+
+
+def test_qa8_closed_ways_with_area_tags_are_polygons(imported):
+    found = geometry_types(imported, "ways", "way_id")
+    assert found.get(103) == "POLYGON", "a building"
+    assert found.get(105) == "POLYGON", "a pedestrian square with area=yes"
