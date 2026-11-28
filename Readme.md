@@ -31,7 +31,10 @@ query API reads (`sql/planet.sql`).
 - `SPEED_SQL`: the SQL run after `PLANET_SQL`: the indexes of the query API's speed work (`spot_tag_tokens` and
   pg_trgm indexes on the name keys, see the file's comments; it needs the `pg_trgm` extension, which PostGIS images
   have). Default: /sql/speed.sql; empty: none. It builds the largest indexes of the import: minutes on an extract of
-  a region, longer on a large one.
+  a region, longer on a large one. Each token index carries a stamp of the function's source; an index whose stamp is
+  not the current source's (the function's body changed, or the index is older than the stamp) is rebuilt with `REINDEX`
+  and a notice, so a changed `spot_tag_tokens` never leaves an index that silently misses rows (the first run on an
+  index made before the stamp rebuilds it once).
 - `OSM2PGSQL_PROCESSES`: osm2pgsql's `--number-processes`. Default: 1
 - `PGHOST`: the host of the PostgreSQL server. Default: host.docker.internal
 - `PGPORT`: its port. Default: 5432
