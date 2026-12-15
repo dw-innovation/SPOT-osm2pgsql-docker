@@ -1,3 +1,5 @@
+> **Moved to [dw-innovation/SPOT/infra/osm2pgsql](https://github.com/dw-innovation/SPOT/tree/main/infra/osm2pgsql).** This code now lives in the SPOT repository, in the folder `infra/osm2pgsql`, with its full history. Please open new issues and pull requests there. This repository will be archived.
+
 # OSM2PGSQL Docker Image
 This Docker image is designed to simplify the process of importing OpenStreetMap data into a PostgreSQL database using the osm2pgsql tool.
 
